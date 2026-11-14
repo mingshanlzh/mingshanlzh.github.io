@@ -1,0 +1,37 @@
+name: Supabase keep-alive
+
+# Free Supabase projects pause after 7 days without activity.
+# This site and thirdorbit.org share one project, so read one public row
+# every 3 days to keep it awake. If the project has paused anyway, this job
+# fails and GitHub emails a failure notice.
+
+on:
+  schedule:
+    - cron: "23 4 */3 * *" # every 3 days at 04:23 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read one row from news_items
+        env:
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+        run: |
+          url="${SUPABASE_URL%/}/rest/v1/news_items?select=id&limit=1"
+          headers=(-H "apikey: ${SUPABASE_KEY}")
+          # Older JWT-style anon keys also go in the Authorization header.
+          case "$SUPABASE_KEY" in eyJ*) headers+=(-H "Authorization: Bearer ${SUPABASE_KEY}") ;; esac
+          if ! code=$(curl -sS -o /dev/null -w "%{http_code}" --retry 3 --retry-delay 20 "$url" "${headers[@]}"); then
+            echo "::error::Could not reach Supabase. The project may be paused."
+            exit 1
+          fi
+          echo "Supabase responded with HTTP ${code}"
+          if [ "$code" != "200" ]; then
+            echo "::error::Unexpected response from Supabase (HTTP ${code})."
+            exit 1
+          fi
